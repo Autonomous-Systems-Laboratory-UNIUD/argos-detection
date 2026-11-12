@@ -37,10 +37,17 @@ def parse_args():
     parser.add_argument("--streaming_port", type=str, required=True, help="Port used to receive the streaming from the raspberry")
     parser.add_argument("--min_consecutive_detections", type=int, required=True, help="Minimun number of consecutive detections (frames) to be considered to apply the kalman filter")
     parser.add_argument("--confidence", type=float, required=True, help="Model confidence")
-    parser.add_argument("--max_coast", type=float, default=0.25, help="Seconds the filter may coast through missed detections before the track is dropped")
-    parser.add_argument("--process_noise", type=float, default=5000.0, help="Kalman process noise (px^2/s^4). Higher is more responsive")
+    parser.add_argument("--max_coast", type=float, default=0.5, help="Seconds the filter may coast through missed detections before the track is dropped")
+    # 5000 gave ~455 ms of velocity lag (63 % of a step, ~28 Hz), 20000 ~315 ms
+    parser.add_argument("--process_noise", type=float, default=20000.0, help="Kalman process noise (px^2/s^4). Higher is more responsive")
     parser.add_argument("--measurement_noise", type=float, default=25.0, help="Kalman measurement noise (px^2)")
     parser.add_argument("--max_rejections", type=int, default=5, help="Consecutive gated-out measurements before the filter is considered locked out and reset")
+    parser.add_argument("--zenoh_connect", type=str, default="tcp/192.168.0.125:7447", help="Zenoh endpoint of the GCS router (or of the drone's bridge in simulation)")
+    parser.add_argument("--no_display", action="store_true", help="Do not open the OpenCV window (headless / simulation runs)")
+    parser.add_argument("--save_dir", type=str, default=None, help="Directory where every --save_every-th frame is written with its overlay")
+    parser.add_argument("--save_every", type=int, default=0, help="Save one frame with its overlay every N frames to --save_dir (0: never)")
+    parser.add_argument("--target_label", type=str, default=None, help="Only accept detections with this label (default: any label)")
+    parser.add_argument("--publish_hz", type=float, default=0.0, help="Publish valid samples at most this often (0: every frame). The filter still runs on every frame; a track loss is published at once")
     return parser.parse_args()
 
 
@@ -87,6 +94,11 @@ def main():
     history = deque()
     last_detection_time = None
     publishing = False
+    last_publish = 0.0
+
+    frame_count = 0
+    if args.save_dir and args.save_every > 0:
+        os.makedirs(args.save_dir, exist_ok=True)
 
     streamer = GStreamerFrameStreamer(port=args.streaming_port, logger=logger)
     streamer.start()
@@ -95,23 +107,32 @@ def main():
 
     with TerminalKeyReader() as key_reader:
         conf = zenoh.Config()
-        conf.insert_json5("connect/endpoints", '["tcp/192.168.0.125:7447"]')
+        conf.insert_json5("connect/endpoints", f'["{args.zenoh_connect}"]')
         with zenoh.open(conf) as session:
             cop = "cop1" if args.drone_name == "X500B" else "cop2"
             key = f"{cop}/movement/kalman"
             pub = session.declare_publisher(key)
 
+            last_seq = 0
             while True:
                 frame = streamer.get_frame()
+                seq = streamer.frame_seq()
 
-                if frame is None:
-                    time.sleep(0.005)
+                # One pass per decoded frame. Re-running the filter on the same
+                # frame (the loop is much faster than the stream once the detector
+                # is fast) feeds it repeated identical measurements with a growing
+                # dt, which drives the velocity estimate to zero between frames
+                # and makes it jump at each new one.
+                if frame is None or seq == last_seq:
+                    time.sleep(0.001)
                     continue
+                last_seq = seq
 
                 detection = detector.detect(
                     model_path=model_path,
                     frame=frame,
                     confidence=args.confidence,
+                    target_label=args.target_label,
                 )
 
                 now = time.time()
@@ -199,19 +220,23 @@ def main():
                     vx, vy = kalman.velocity
                     px, py = kalman.position
 
-                    # Twist: linear = velocity (px/s) + valid flag in z,
-                    # angular = position (px, from the top-left corner).
-                    msg = serialize_twist(vx, vy, 1.0, px, py, 0.0)
-                    pub.put(msg)
-                    publishing = True
+                    # Throttled: every sample becomes a rule update on the agent,
+                    # and a 25 Hz stream backs up its update queue.
+                    if args.publish_hz <= 0 or now - last_publish >= 1.0 / args.publish_hz:
+                        # Twist: linear = velocity (px/s) + valid flag in z,
+                        # angular = position (px, from the top-left corner).
+                        msg = serialize_twist(vx, vy, 1.0, px, py, 0.0)
+                        pub.put(msg)
+                        publishing = True
+                        last_publish = now
 
-                    logger.info(
-                        "Published vx=%.3f vy=%.3f x=%.1f y=%.1f",
-                        vx,
-                        vy,
-                        px,
-                        py,
-                    )
+                        logger.info(
+                            "Published vx=%.3f vy=%.3f x=%.1f y=%.1f",
+                            vx,
+                            vy,
+                            px,
+                            py,
+                        )
 
                 elif publishing:
                     # Emit a single zero (valid flag cleared) so the consumer stops
@@ -221,12 +246,17 @@ def main():
 
                     logger.info("Published zero (no valid track)")
 
-                display = draw_tracking_overlay(frame, detection)
+                frame_count += 1
+                if args.save_dir and args.save_every > 0 and frame_count % args.save_every == 0:
+                    cv2.imwrite(os.path.join(args.save_dir, f"{frame_count:06d}.jpg"), draw_tracking_overlay(frame, detection))
 
-                cv2.imshow(f"{args.drone_name}", display)
+                if not args.no_display:
+                    display = draw_tracking_overlay(frame, detection)
 
-                if (cv2.waitKey(1) & 0xFF) == ord("q"):
-                    break
+                    cv2.imshow(f"{args.drone_name}", display)
+
+                    if (cv2.waitKey(1) & 0xFF) == ord("q"):
+                        break
 
                 if key_reader.poll() == "q":
                     break

@@ -19,6 +19,7 @@ class GStreamerFrameStreamer:
         self.logger = logger or logging.getLogger(__name__)
 
         self._latest_frame = None
+        self._latest_seq = 0          # incremented per decoded frame, see frame_seq()
         self._latest_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread = None
@@ -31,7 +32,7 @@ class GStreamerFrameStreamer:
         return f"""
             udpsrc port={self.port}
                 caps="application/x-rtp,media=video,encoding-name=H264,payload=96" !
-            rtpjitterbuffer !
+            rtpjitterbuffer latency=0 !
             rtph264depay !
             h264parse !
             avdec_h264 !
@@ -78,6 +79,12 @@ class GStreamerFrameStreamer:
         return frame.copy() if copy else frame
 
 
+    def frame_seq(self):
+        """Sequence number of the latest frame: lets a consumer process each frame once."""
+        with self._latest_lock:
+            return self._latest_seq
+
+
     def _run(self):
         pipeline = None
 
@@ -117,6 +124,7 @@ class GStreamerFrameStreamer:
                 if frame is not None:
                     with self._latest_lock:
                         self._latest_frame = frame
+                        self._latest_seq += 1
 
         except Exception:
             self.logger.exception("GStreamer streamer crashed")
