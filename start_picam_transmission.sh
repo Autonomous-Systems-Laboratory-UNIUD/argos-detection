@@ -2,7 +2,8 @@
 #!/bin/bash
 
 PORT="$1"
-GROUNDSTATION_IP="192.168.0.125"
+GROUNDSTATION_IP="192.168.0.125" #MSI
+#GROUNDSTATION_IP="192.168.0.189" #GETAC
 
 rpicam-vid \
     --timeout 0 \
@@ -13,8 +14,6 @@ rpicam-vid \
     --codec h264 \
     --bitrate 4000000 \
     --inline \
-    --output - \
-    2>/dev/null \
     | gst-launch-1.0 -q \
         fdsrc fd=0 \
         ! h264parse \

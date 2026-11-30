@@ -14,7 +14,7 @@ from detector_adapter import DetectionService
 from gstreamer import GStreamerFrameStreamer
 from keyboard_manager import TerminalKeyReader
 from kalman_filter import KalmanFilter2D
-from helpers import serialize_twist
+import helpers
 
 SDK_DIR = os.path.join(os.path.dirname(__file__), "siyi_sdk")
 if SDK_DIR not in sys.path:
@@ -33,7 +33,7 @@ SEED_WINDOW_S = 0.30
 def parse_args():
     parser = ArgumentParser()
     parser.add_argument("--model", type=str, default="yolo26n", help="Model name without extension")
-    parser.add_argument("--drone_name", type=str, required=True, choices=["X500B", "X500W"], help="Drone name to be displayed in the opencv window")
+    parser.add_argument("--drone_name", type=str, required=True, choices=["X500B", "X500W", "BlueROV1", "BlueROV2"], help="Drone name to be displayed in the opencv window")
     parser.add_argument("--streaming_port", type=str, required=True, help="Port used to receive the streaming from the raspberry")
     parser.add_argument("--min_consecutive_detections", type=int, required=True, help="Minimun number of consecutive detections (frames) to be considered to apply the kalman filter")
     parser.add_argument("--confidence", type=float, required=True, help="Model confidence")
@@ -110,7 +110,16 @@ def main():
         conf.insert_json5("connect/endpoints", f'["{args.zenoh_connect}"]')
         with zenoh.open(conf) as session:
             cop = "cop1" if args.drone_name == "X500B" else "cop2"
-            key = f"{cop}/movement/kalman"
+            match args.drone_name:
+                case "X500B":
+                    key = "cop1/movement/kalman"
+                case "X500W":
+                    key = "cop2/movement/kalman"
+                case "BlueROV1":
+                    key = "sub1/movement/fakesensor"
+                case "BlueROV2":
+                    key = "sub2/movement/fakesensor"
+            # key = f"{cop}/movement/kalman"
             pub = session.declare_publisher(key)
 
             last_seq = 0
@@ -225,8 +234,12 @@ def main():
                     if args.publish_hz <= 0 or now - last_publish >= 1.0 / args.publish_hz:
                         # Twist: linear = velocity (px/s) + valid flag in z,
                         # angular = position (px, from the top-left corner).
-                        msg = serialize_twist(vx, vy, 1.0, px, py, 0.0)
-                        pub.put(msg)
+                        if "X500" in args.drone_name:
+                            msg = helpers.serialize_twist(vx, vy, 1.0, px, py, 0.0)
+                            pub.put(msg)
+                        elif "ROV" in args.drone_name:
+                            msg = helpers.serialize_bool(True)
+                            pub.put(msg)
                         publishing = True
                         last_publish = now
 
@@ -241,7 +254,12 @@ def main():
                 elif publishing:
                     # Emit a single zero (valid flag cleared) so the consumer stops
                     # applying a stale correction for the duration of the dropout.
-                    pub.put(serialize_twist(0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+                    if "X500" in args.drone_name:
+                        msg = helpers.serialize_twist(vx, vy, 1.0, px, py, 0.0)
+                        pub.put(msg)
+                    elif "ROV" in args.drone_name:
+                        msg = helpers.serialize_bool(True)
+                        pub.put(msg)
                     publishing = False
 
                     logger.info("Published zero (no valid track)")

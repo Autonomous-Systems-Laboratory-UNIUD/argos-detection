@@ -6,3 +6,9 @@ def serialize_twist(lx: float, ly: float, lz: float, ax: float, ay: float, az: f
     payload = struct.pack("<dddddd", lx, ly, lz, ax, ay, az)
 
     return header + payload
+
+def serialize_bool(data: bool) -> bytes:
+    header = b"\x00\x01\x00\x00"
+    payload = struct.pack("<?", data)
+
+    return header + payload
