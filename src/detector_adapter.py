@@ -46,7 +46,7 @@ class DetectorAdapter:
     def detect(self, frame: NDArray[np.uint8]) -> Detection | None:
         model = self._get_model()
 
-        result = model.predict(frame, conf=self.confidence, verbose=False)[0]
+        result = model.predict(frame, imgsz=640, conf=self.confidence, verbose=False)[0]
 
         boxes = result.boxes
         if boxes is None or len(boxes) == 0:

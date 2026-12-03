@@ -9,11 +9,5 @@ wheels/
 # Virtual environments
 .venv
 
-# Model files
-/usv_detection/models/
-
-.codex
-
-# Zenoh local tests
-test_sub.py
-test_pub.py
+# Local tests
+/tests
