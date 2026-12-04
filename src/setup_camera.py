@@ -21,7 +21,7 @@ parser.add_argument('--rec', type=bool, default=False)
 
 args = parser.parse_args()
 
-def test(yaw, pitch, rec):
+def setup_camera(yaw, pitch, rec):
     cam = SIYISDK(server_ip="192.168.144.25", port=37260)
 
     logging.basicConfig(level=logging.INFO)
@@ -53,4 +53,4 @@ def test(yaw, pitch, rec):
         cam.disconnect()
 
 if __name__ == "__main__":
-    test(args.yaw, args.pitch, args.rec)
+    setup_camera(args.yaw, args.pitch, args.rec)
