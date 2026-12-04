@@ -1,7 +1,6 @@
 import sys
 import logging
 import os
-import cv2
 from time import sleep
 from argparse import ArgumentParser
 from keyboard_manager import TerminalKeyReader

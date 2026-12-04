@@ -1,5 +1,3 @@
-
-from argparse import ArgumentParser
 import logging
 import os
 import sys
@@ -8,6 +6,7 @@ import time
 import cv2
 import zenoh
 
+from argparse import ArgumentParser
 from draw import draw_tracking_overlay
 from detector_adapter import DetectionService
 from gstreamer import GStreamerFrameStreamer

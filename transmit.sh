@@ -19,7 +19,7 @@ cleanup() {
 trap cleanup INT TERM
 
 if [ "$CAM_TYPE" = "siyi" ]; then
-    /home/pi/.local/bin/uv run src/setup_camera.py --yaw 0 --pitch -90 &
+    /home/pi/.local/bin/uv run --no-sync src/setup_camera.py --yaw 0 --pitch -90 &
     sleep 7
 fi
 

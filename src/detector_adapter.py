@@ -1,10 +1,13 @@
 from __future__ import annotations
-
-from dataclasses import dataclass
 import os
-from typing import Any
+import torch
 import numpy as np
+import cv2
+
+from typing import Any
+from dataclasses import dataclass
 from numpy.typing import NDArray
+from ultralytics import YOLO
 
 
 TARGET_LABEL = None
@@ -86,9 +89,6 @@ class DetectorAdapter:
         if self._model is not None:
             return self._model
 
-        from ultralytics import YOLO
-        import torch
-
         model = YOLO(self.model_path)
         device = self.device or ("cuda" if torch.cuda.is_available() else "cpu")
         model.to(device)
@@ -128,8 +128,6 @@ class ColorDetector:
         self.confidence = confidence
 
     def detect(self, frame: NDArray[np.uint8]) -> Detection | None:
-        import cv2
-
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         mask = cv2.inRange(hsv, (0, 0, 0), (180, 255, self.DARK_V)) | cv2.inRange(hsv, self.BLUE[0], self.BLUE[1])
         # a large closing merges the boat's parts (frame, motors, hull tips) into
